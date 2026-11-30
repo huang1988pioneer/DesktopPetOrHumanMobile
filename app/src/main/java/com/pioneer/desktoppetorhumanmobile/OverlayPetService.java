@@ -29,6 +29,7 @@ import android.view.WindowManager;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.beans.PropertyChangeSupport;
 
 public class OverlayPetService extends Service implements OverlayPetView.Host {
     static final String ACTION_SET_STAY_ON_TOP = "com.pioneer.desktoppetorhumanmobile.SET_STAY_ON_TOP";
@@ -40,7 +41,7 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
     private static final long USAGE_ACCESS_CACHE_MS = 10000;
 
     static volatile boolean running;
-    static final String ACTION_STATE_CHANGED = "com.pioneer.desktoppetorhumanmobile.STATE_CHANGED";
+    static final PropertyChangeSupport stateChanges = new PropertyChangeSupport(OverlayPetService.class);
 
     private WindowManager windowManager;
     private WindowManager.LayoutParams params;
@@ -157,7 +158,7 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
         }
         syncScreenRotation(true);
         mainHandler.postDelayed(appWatchRunnable, 4500);
-        sendBroadcast(new Intent(ACTION_STATE_CHANGED).setPackage(getPackageName()));
+        stateChanges.firePropertyChange("running", false, true);
     }
 
     @Override
@@ -178,8 +179,9 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
 
     @Override
     public void onDestroy() {
+        boolean wasRunning = running;
         running = false;
-        sendBroadcast(new Intent(ACTION_STATE_CHANGED).setPackage(getPackageName()));
+        stateChanges.firePropertyChange("running", wasRunning, false);
         mainHandler.removeCallbacks(appWatchRunnable);
         mainHandler.removeCallbacks(savePositionRunnable);
         savePositionNow();

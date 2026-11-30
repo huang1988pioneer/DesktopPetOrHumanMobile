@@ -8,10 +8,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.AppOpsManager;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -34,6 +31,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.beans.PropertyChangeListener;
 
 public class MainActivity extends Activity {
     private static final int NOTIFICATION_REQUEST = 12;
@@ -48,9 +46,7 @@ public class MainActivity extends Activity {
     private Button primary, restricted;
     private Switch pin;
 
-    private final BroadcastReceiver serviceChanges = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { refresh(); }
-    };
+    private final PropertyChangeListener serviceChanges = event -> refresh();
     private final SharedPreferences.OnSharedPreferenceChangeListener selectionChanges = (prefs, key) -> {
         if (PetPreferences.CHARACTER_INDEX.equals(key) || PetPreferences.STAY_ON_TOP.equals(key)) {
             refresh();
@@ -71,18 +67,13 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         preferences.listen(selectionChanges);
-        IntentFilter filter = new IntentFilter(OverlayPetService.ACTION_STATE_CHANGED);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(serviceChanges, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(serviceChanges, filter);
-        }
+        OverlayPetService.stateChanges.addPropertyChangeListener(serviceChanges);
     }
 
     @Override protected void onResume() { super.onResume(); refresh(); }
 
     @Override protected void onStop() {
-        unregisterReceiver(serviceChanges);
+        OverlayPetService.stateChanges.removePropertyChangeListener(serviceChanges);
         preferences.unlisten(selectionChanges);
         super.onStop();
     }
