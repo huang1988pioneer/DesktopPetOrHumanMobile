@@ -1,13 +1,12 @@
 package com.pioneer.desktoppetorhumanmobile;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -118,10 +117,12 @@ public class OverlayPetView extends View {
     private long napUntil;
     private int idleTick;
     private boolean closing;
-    private Shader menuShader;
-    private int menuShaderHeight;
-    private Shader pickerShader;
-    private int pickerShaderHeight;
+    private final SharedPreferences.OnSharedPreferenceChangeListener selectionChanges = (prefs, key) -> {
+        if (PetPreferences.CHARACTER_INDEX.equals(key)) {
+            int index = CharacterRoster.clampIndex(prefs.getInt(key, 0));
+            if (index != characterIndex) selectCharacter(index);
+        }
+    };
 
     public OverlayPetView(Context context) {
         super(context);
@@ -224,6 +225,7 @@ public class OverlayPetView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        preferences.listen(selectionChanges);
         handler.removeCallbacks(idleTalkRunnable);
         handler.postDelayed(idleTalkRunnable, 8500);
         say(CharacterTalk.greeting(characterIndex), 3200);
@@ -233,12 +235,11 @@ public class OverlayPetView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         idleTick++;
-        if (menuVisible) {
-            drawMenu(canvas);
-        }
         drawPet(canvas);
         if (pickerVisible) {
             drawPicker(canvas);
+        } else if (menuVisible) {
+            drawMenu(canvas);
         } else if (System.currentTimeMillis() < bubbleUntil) {
             drawBubble(canvas);
         }
@@ -331,6 +332,7 @@ public class OverlayPetView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        preferences.unlisten(selectionChanges);
         handler.removeCallbacks(longPressRunnable);
         handler.removeCallbacks(idleTalkRunnable);
         super.onDetachedFromWindow();
@@ -543,15 +545,9 @@ public class OverlayPetView extends View {
         float left = getWidth() - width - dp(16);
         float top = dp(8);
         paint.setStyle(Paint.Style.FILL);
-        if (menuShader == null || menuShaderHeight != Math.round(height)) {
-            menuShaderHeight = Math.round(height);
-            menuShader = new LinearGradient(0, top, 0, top + height,
-                    Color.argb(240, 45, 46, 52), Color.argb(240, 20, 21, 25), Shader.TileMode.CLAMP);
-        }
-        paint.setShader(menuShader);
+        paint.setColor(Greenhouse.FOREST);
         rect.set(left, top, left + width, top + height);
         canvas.drawRoundRect(rect, dp(22), dp(22), paint);
-        paint.setShader(null);
 
         for (int i = 0; i < MENU_LABELS.length; i++) {
             float rowTop = top + dp(7) + i * itemHeight;
@@ -570,16 +566,11 @@ public class OverlayPetView extends View {
     }
 
     private void drawMenuGlyph(Canvas canvas, float x, float y, int index) {
-        int color = index == 0 ? Color.rgb(81, 156, 255)
-                : index == 1 ? Color.rgb(255, 193, 87)
-                : index == 2 ? Color.rgb(164, 148, 255)
-                : index == 3 ? Color.rgb(80, 196, 186)
-                : index == 4 ? Color.rgb(255, 170, 80)
-                : Color.rgb(255, 100, 100);
+        int color = index == MENU_LABELS.length - 1 ? 0xfff0c3ac : Greenhouse.MINT;
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         canvas.drawCircle(x, y, dp(14), paint);
-        paint.setColor(Color.WHITE);
+        paint.setColor(Greenhouse.INK);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setTextSize(dp(13));
@@ -602,24 +593,18 @@ public class OverlayPetView extends View {
         float panelHeight = pickerPanelHeight();
 
         paint.setStyle(Paint.Style.FILL);
-        if (pickerShader == null || pickerShaderHeight != Math.round(panelHeight)) {
-            pickerShaderHeight = Math.round(panelHeight);
-            pickerShader = new LinearGradient(0, panelTop, 0, panelTop + panelHeight,
-                    Color.argb(244, 45, 46, 52), Color.argb(244, 20, 21, 25), Shader.TileMode.CLAMP);
-        }
-        paint.setShader(pickerShader);
+        paint.setColor(Greenhouse.PAPER);
         rect.set(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight);
         canvas.drawRoundRect(rect, dp(22), dp(22), paint);
-        paint.setShader(null);
 
-        paint.setColor(Color.WHITE);
+        paint.setColor(Greenhouse.INK);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setTextSize(dp(15));
         canvas.drawText("選擇角色", panelLeft + panelWidth * 0.5f, panelTop + dp(24), paint);
         paint.setTypeface(Typeface.DEFAULT);
         paint.setTextSize(dp(11));
-        paint.setColor(Color.argb(180, 200, 205, 215));
+        paint.setColor(Greenhouse.MUTED);
         canvas.drawText("點選頭像切換  ·  點標題返回", panelLeft + panelWidth * 0.5f, panelTop + dp(40), paint);
 
         for (int i = 0; i < CHARACTER_IDS.length; i++) {
@@ -628,15 +613,14 @@ public class OverlayPetView extends View {
             float cellLeft = innerLeft + col * (cellW + gap);
             float cellTop = innerTop + row * (cellH + gap);
             boolean selected = i == characterIndex;
+            paint.setColor(selected ? Greenhouse.MINT : Greenhouse.PORTRAITS[i % Greenhouse.PORTRAITS.length]);
+            rect.set(cellLeft, cellTop, cellLeft + cellW, cellTop + cellH);
+            canvas.drawRoundRect(rect, dp(12), dp(12), paint);
             if (selected) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Color.argb(90, 81, 156, 255));
-                rect.set(cellLeft, cellTop, cellLeft + cellW, cellTop + cellH);
-                canvas.drawRoundRect(rect, dp(16), dp(16), paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(2));
-                paint.setColor(Color.rgb(120, 180, 255));
-                canvas.drawRoundRect(rect, dp(16), dp(16), paint);
+                paint.setColor(Greenhouse.FOREST);
+                canvas.drawRoundRect(rect, dp(12), dp(12), paint);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setStrokeWidth(0);
             }
@@ -648,7 +632,7 @@ public class OverlayPetView extends View {
             if (drawable != null) {
                 drawCharacter(canvas, drawable, rect);
             }
-            paint.setColor(selected ? Color.rgb(168, 206, 255) : Color.WHITE);
+            paint.setColor(Greenhouse.INK);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             paint.setTextSize(dp(11));
@@ -676,7 +660,7 @@ public class OverlayPetView extends View {
             top = dp(8);
         }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(Color.argb(236, 255, 255, 255));
+        paint.setColor(Greenhouse.SURFACE);
         rect.set(left, top, left + bubbleWidth, top + bubbleHeight);
         canvas.drawRoundRect(rect, dp(17), dp(17), paint);
         canvas.save();

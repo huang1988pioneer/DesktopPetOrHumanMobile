@@ -1,5 +1,13 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/gpt_daughter_idle"
-    android:gravity="center"
-    android:filter="true" />
-
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#A8C49B" android:pathData="M51,26 C46,27 41,23 41,19 C47,18 52,21 53,25 C54,20 60,16 65,17 C64,23 59,27 53,27 Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#E4E6C5" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M26,68 V49 Q26,47 28,45 L51,29 Q54,27 57,29 L80,45 Q82,47 82,49 V68 M25,76 Q54,81 83,76"/>
+    <path android:fillColor="#FFF1CF" android:pathData="M32,58 Q30,49 31,40 Q31,37 34,39 L45,46 Q54,43 63,46 L74,39 Q77,37 77,41 Q77,50 75,57 Q80,63 74,68 Q68,74 54,74 Q40,74 34,69 Q28,65 32,58 Z"/>
+    <path android:fillColor="#E1A680" android:pathData="M34,44 L40,48 Q37,49 35,52 Z M74,44 L68,48 Q71,49 73,52 Z"/>
+    <path android:fillColor="#D9A57B" android:pathData="M49,46 Q50,51 52,52 L53,45 Z M55,45 L56,52 Q59,50 60,46 Z"/>
+    <path android:fillColor="#244638" android:pathData="M40,57 Q42,53 45,55 Q47,57 45,60 Q42,62 40,59 Z M62,56 Q64,53 67,55 Q69,58 66,60 Q63,61 62,59 Z M51.5,61 Q54,60 56.5,61 Q56,64 54,64 Q52,64 51.5,61 Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#244638" android:strokeWidth="1.4" android:strokeLineCap="round"
+        android:pathData="M54,64 Q53,67 50,65 M54,64 Q55,67 58,65"/>
+    <path android:fillColor="#EAB398" android:pathData="M34,61 Q37,59 40,61 Q42,63 39,64 Q35,65 34,63 Z M68,61 Q71,59 74,61 Q75,63 72,64 Q69,65 68,63 Z"/>
+</vector>

@@ -40,6 +40,7 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
     private static final long USAGE_ACCESS_CACHE_MS = 10000;
 
     static volatile boolean running;
+    static final String ACTION_STATE_CHANGED = "com.pioneer.desktoppetorhumanmobile.STATE_CHANGED";
 
     private WindowManager windowManager;
     private WindowManager.LayoutParams params;
@@ -156,6 +157,7 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
         }
         syncScreenRotation(true);
         mainHandler.postDelayed(appWatchRunnable, 4500);
+        sendBroadcast(new Intent(ACTION_STATE_CHANGED).setPackage(getPackageName()));
     }
 
     @Override
@@ -177,6 +179,7 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
     @Override
     public void onDestroy() {
         running = false;
+        sendBroadcast(new Intent(ACTION_STATE_CHANGED).setPackage(getPackageName()));
         mainHandler.removeCallbacks(appWatchRunnable);
         mainHandler.removeCallbacks(savePositionRunnable);
         savePositionNow();
@@ -487,7 +490,7 @@ public class OverlayPetService extends Service implements OverlayPetView.Host {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         return builder
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_pet_notification)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(stayOnTop
                         ? getString(R.string.notification_on_top)

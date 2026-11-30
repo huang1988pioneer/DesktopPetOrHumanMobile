@@ -37,14 +37,18 @@ enum PetMood {
 }
 
 enum CompanionArt {
+    private static let cache = NSCache<NSString, UIImage>()
+
     static func image(named name: String) -> UIImage? {
-        if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Characters") {
-            return UIImage(contentsOfFile: url.path)
+        let key = name as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Characters")
+            ?? Bundle.main.url(forResource: name, withExtension: "png")
+        let image = url.flatMap { UIImage(contentsOfFile: $0.path) } ?? UIImage(named: name)
+        if let image {
+            cache.setObject(image, forKey: key)
         }
-        if let url = Bundle.main.url(forResource: name, withExtension: "png") {
-            return UIImage(contentsOfFile: url.path)
-        }
-        return UIImage(named: name)
+        return image
     }
 
     static func image(id: String, mood: PetMood) -> UIImage? {
@@ -69,7 +73,7 @@ final class PetStore: ObservableObject {
     static let sizePoints: [CGFloat] = [132, 168, 210, 260, 324]
 
     @Published var running = false
-    @Published var characterIndex = 0
+    @Published var characterIndex = min(Companion.all.count - 1, max(0, UserDefaults.standard.integer(forKey: "companionIndex")))
     @Published var sizeLevel = PetStore.defaultSizeLevel
     @Published var menuVisible = false
     @Published var pickerVisible = false
@@ -127,7 +131,7 @@ final class PetStore: ObservableObject {
     }
 
     func feed() {
-        guard allowPetAction else { return }
+        guard !closing && !hidden else { return }
         updateStats(happiness: 7, energy: -1, fullness: 24)
         say(CharacterTalk.feed(characterIndex), duration: 2.4)
         hidePanels()
@@ -148,6 +152,7 @@ final class PetStore: ObservableObject {
 
     func selectCharacter(_ index: Int) {
         characterIndex = index
+        UserDefaults.standard.set(index, forKey: "companionIndex")
         happiness = 82
         energy = max(energy, 48)
         say(CharacterTalk.greeting(characterIndex), duration: 3.2)
@@ -270,45 +275,194 @@ struct RootView: View {
     }
 }
 
-struct LauncherView: View {
-    @EnvironmentObject private var store: PetStore
+private enum Garden {
+    static let paper = Color(red: 0.976, green: 0.969, blue: 0.937)
+    static let surface = Color(red: 1, green: 0.992, blue: 0.965)
+    static let forest = Color(red: 0.141, green: 0.302, blue: 0.243)
+    static let ink = Color(red: 0.129, green: 0.231, blue: 0.188)
+    static let muted = Color(red: 0.345, green: 0.404, blue: 0.349)
+    static let line = Color(red: 0.843, green: 0.855, blue: 0.808)
+    static let mint = Color(red: 0.863, green: 0.910, blue: 0.824)
+    static let portraits = [
+        Color(red: 0.91, green: 0.89, blue: 0.94), Color(red: 0.96, green: 0.89, blue: 0.81),
+        Color(red: 0.86, green: 0.91, blue: 0.93), Color(red: 0.89, green: 0.91, blue: 0.81)
+    ]
+}
 
+private struct GreenhouseScene: View {
     var body: some View {
-        ZStack {
-            Color(red: 248 / 255, green: 246 / 255, blue: 241 / 255).ignoresSafeArea()
-            VStack(spacing: 18) {
-                if let icon = CompanionArt.roster(id: "gpt_daughter") {
-                    Image(uiImage: icon)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 148, height: 148)
-                }
-                Text("讓新夥伴住進你的桌面")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Color(red: 30 / 255, green: 31 / 255, blue: 36 / 255))
-                    .multilineTextAlignment(.center)
-                Text("iOS 不允許第三方 App 浮在其他 App 上層。啟動後，10 位新夥伴會住在這個 App 的桌面：可拖曳、長按開選單、點一下說話、連點開心、餵食、休息和雙指縮放。")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Color(red: 75 / 255, green: 79 / 255, blue: 87 / 255))
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-                    .padding(.bottom, 8)
-                Button("啟動桌寵") { store.start() }
-                    .buttonStyle(PetButtonStyle())
+        GeometryReader { geo in
+            if let scene = CompanionArt.image(named: "greenhouse_scene") {
+                Image(uiImage: scene).resizable().scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height).clipped()
             }
-            .padding(.horizontal, 28)
         }
+        .background(Garden.mint)
+        .accessibilityHidden(true)
     }
 }
 
-struct PetButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Color(red: 30 / 255, green: 31 / 255, blue: 36 / 255), in: RoundedRectangle(cornerRadius: 14))
-            .opacity(configuration.isPressed ? 0.82 : 1)
+private struct PortraitTile: View {
+    let index: Int
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let companion = Companion.all[index]
+        Button(action: action) {
+            VStack(spacing: 5) {
+                GeometryReader { geo in
+                    ZStack(alignment: .bottomTrailing) {
+                        Garden.portraits[index % Garden.portraits.count]
+                        if let image = CompanionArt.roster(id: companion.id) {
+                            Image(uiImage: image).resizable().scaledToFit()
+                                .frame(width: geo.size.width * 2, height: geo.size.width * 2)
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        }
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .symbolRenderingMode(.palette).foregroundStyle(Garden.surface, Garden.forest)
+                                .padding(3)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 11))
+                }
+                .frame(height: 65)
+                Text(companion.name).font(.footnote.weight(.semibold))
+                    .foregroundStyle(Garden.ink)
+            }
+            .padding(5)
+            .background(selected ? Garden.mint : Garden.surface, in: RoundedRectangle(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(selected ? Garden.forest : Garden.line) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(companion.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct CareStats: View {
+    @EnvironmentObject private var store: PetStore
+
+    var body: some View {
+        HStack(spacing: 14) {
+            meter("心情", value: store.happiness)
+            meter("體力", value: store.energy)
+            meter("飽足", value: store.fullness)
+        }
+        .padding(16)
+        .background(Garden.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Garden.line) }
+    }
+
+    private func meter(_ title: String, value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.footnote).foregroundStyle(Garden.muted)
+            Text("\(value)").font(.headline.monospacedDigit()).foregroundStyle(Garden.ink)
+            ProgressView(value: Double(value), total: 100).tint(Garden.forest)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct LauncherView: View {
+    @EnvironmentObject private var store: PetStore
+    @State private var guideVisible = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 11) {
+                    Image(systemName: "leaf.fill").font(.title3)
+                        .frame(width: 43, height: 43)
+                        .foregroundStyle(Garden.surface)
+                        .background(Garden.forest, in: RoundedRectangle(cornerRadius: 13))
+                    Text("桌寵溫室").font(.title.bold())
+                    Spacer()
+                    Button { guideVisible = true } label: {
+                        Image(systemName: "book").frame(width: 46, height: 46)
+                            .background(Garden.surface, in: Circle())
+                            .overlay { Circle().strokeBorder(Garden.line) }
+                    }
+                    .accessibilityLabel("互動指南")
+                }
+                .padding(.bottom, 18)
+                VStack(spacing: 0) {
+                    ZStack(alignment: .topLeading) {
+                        GreenhouseScene()
+                        if let image = CompanionArt.roster(id: store.companion.id) {
+                            Image(uiImage: image).resizable().scaledToFit()
+                                .padding(.top, 14).padding(.bottom, 9)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        Label("待機中", systemImage: "circle")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Garden.surface, in: Capsule()).padding(12)
+                    }
+                    .frame(height: 228)
+                    ViewThatFits(in: .horizontal) {
+                        HStack { identity; Spacer(minLength: 12); startButton }
+                        VStack(alignment: .leading, spacing: 10) { identity; startButton }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Garden.forest)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                HStack {
+                    Text("夥伴圖鑑").font(.title2.bold())
+                    Spacer()
+                    Text(String(format: "%02d / %02d", store.characterIndex + 1, Companion.all.count))
+                        .font(.footnote.monospaced()).foregroundStyle(Garden.muted)
+                }
+                .padding(.top, 24).padding(.bottom, 10)
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 7) {
+                            ForEach(Companion.all.indices, id: \.self) { index in
+                                PortraitTile(index: index, selected: index == store.characterIndex) {
+                                    store.selectCharacter(index)
+                                }
+                                .frame(width: 84).id(index)
+                            }
+                        }
+                    }
+                    .onAppear { reader.scrollTo(store.characterIndex, anchor: .center) }
+                }
+                Text("夥伴狀態").font(.title2.bold()).padding(.top, 24).padding(.bottom, 10)
+                CareStats()
+            }
+            .padding(20).frame(maxWidth: 600)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Garden.paper.ignoresSafeArea())
+        .foregroundStyle(Garden.ink)
+        .tint(Garden.forest)
+        .alert("互動指南", isPresented: $guideVisible) {
+            Button("知道了") { }
+        } message: {
+            Text("夥伴會住在這個 App 的溫室裡。輕點聊天、連點兩下玩耍、拖曳移動、雙指調整大小。長按夥伴可以換角色、餵食或休息。")
+        }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("目前夥伴").font(.caption).foregroundStyle(Garden.mint)
+            Text(store.companion.name).font(.title.bold()).foregroundStyle(Garden.surface)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var startButton: some View {
+        Button { store.start() } label: {
+            Text("啟動桌寵").font(.headline).foregroundStyle(Garden.forest)
+                .padding(.horizontal, 16).frame(minHeight: 48)
+                .background(Garden.mint, in: RoundedRectangle(cornerRadius: 15))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -316,41 +470,61 @@ struct DesktopView: View {
     @EnvironmentObject private var store: PetStore
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
-            GeometryReader { geo in
-                let now = timeline.date
-                ZStack {
-                    HomeWallpaper()
-                    if store.menuVisible || store.pickerVisible {
-                        Color.black.opacity(0.01)
-                            .ignoresSafeArea()
-                            .onTapGesture { store.hidePanels() }
+        GeometryReader { geo in
+            ZStack {
+                GreenhouseScene().ignoresSafeArea()
+                VStack(alignment: .leading) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(Date.now, format: .dateTime.weekday(.wide).month().day())
+                                .font(.caption.weight(.medium))
+                            Text(Date.now, style: .time).font(.title.bold().monospacedDigit())
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Garden.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 18))
+                        Spacer()
+                        Button { store.showMenu() } label: {
+                            Image(systemName: "ellipsis").font(.headline)
+                                .frame(width: 48, height: 48).background(Garden.surface, in: Circle())
+                        }
+                        .accessibilityLabel("夥伴選單")
                     }
+                    Spacer()
                     if store.hidden {
                         Button("顯示桌寵") { store.toggleHidden() }
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.white.opacity(0.92), in: Capsule())
-                            .position(x: geo.size.width - 84, y: 58)
-                    } else {
-                        petLayer(in: geo.size, now: now)
+                            .font(.headline).padding(.horizontal, 18).frame(minHeight: 48)
+                            .foregroundStyle(Garden.surface).background(Garden.forest, in: Capsule())
                     }
-                    if store.menuVisible {
-                        MenuPanel()
-                            .frame(width: 204)
-                            .position(x: geo.size.width - 118, y: 168)
-                    }
-                    if store.pickerVisible {
-                        PickerPanel()
-                            .padding(12)
-                            .frame(maxWidth: 420)
-                            .position(x: geo.size.width / 2, y: min(340, geo.size.height * 0.42))
+                }
+                .padding(16)
+                if !store.hidden {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                        petLayer(in: geo.size, now: timeline.date)
                     }
                 }
             }
         }
-        .ignoresSafeArea()
+        .foregroundStyle(Garden.ink).tint(Garden.forest)
+        .sheet(isPresented: Binding(get: { store.menuVisible || store.pickerVisible },
+                                    set: { if !$0 { store.hidePanels() } })) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Text(store.pickerVisible ? "夥伴圖鑑" : store.companion.name).font(.title2.bold())
+                        Spacer()
+                        Button(store.pickerVisible ? "返回" : "完成") {
+                            if store.pickerVisible { store.showMenu() } else { store.hidePanels() }
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    if store.pickerVisible { PickerPanel() } else { MenuPanel() }
+                }
+                .padding(20).frame(maxWidth: 600).frame(maxWidth: .infinity)
+            }
+            .background(Garden.paper).foregroundStyle(Garden.ink).tint(Garden.forest)
+            .presentationDragIndicator(.visible)
+            .presentationDetents([.medium, .large])
+        }
     }
 
     @ViewBuilder
@@ -381,70 +555,6 @@ struct DesktopView: View {
         }
         .frame(width: pet, height: pet)
         .position(x: x, y: y)
-    }
-}
-
-struct HomeWallpaper: View {
-    private let apps: [(String, String, Color)] = [
-        ("電話", "phone.fill", .green),
-        ("訊息", "message.fill", .green),
-        ("Safari", "safari.fill", .blue),
-        ("郵件", "envelope.fill", .blue),
-        ("音樂", "music.note", .pink),
-        ("照片", "photo.fill", .orange),
-        ("地圖", "map.fill", .green),
-        ("設定", "gearshape.fill", .gray)
-    ]
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.45, green: 0.62, blue: 0.92),
-                    Color(red: 0.62, green: 0.48, blue: 0.86),
-                    Color(red: 0.95, green: 0.72, blue: 0.55)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            VStack(spacing: 18) {
-                VStack(spacing: 4) {
-                    Text(Date.now, format: .dateTime.weekday(.wide).month().day())
-                        .font(.system(size: 18, weight: .medium))
-                    Text(Date.now, format: .dateTime.hour().minute())
-                        .font(.system(size: 64, weight: .semibold, design: .rounded))
-                }
-                .foregroundStyle(.white)
-                .padding(.top, 72)
-
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 22), count: 4), spacing: 22) {
-                    ForEach(apps, id: \.0) { item in
-                        VStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 16)
-                                .fill(item.2.gradient)
-                                .frame(width: 58, height: 58)
-                                .overlay {
-                                    Image(systemName: item.1)
-                                        .font(.system(size: 24, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                }
-                            Text(item.0)
-                                .font(.caption)
-                                .foregroundStyle(.white)
-                        }
-                    }
-                }
-                .padding(.horizontal, 28)
-                .padding(.top, 12)
-
-                Spacer()
-
-                Text("長按桌寵開選單 · 點一下說話 · 連點開心")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.9))
-                    .padding(.bottom, 28)
-            }
-        }
     }
 }
 
@@ -484,69 +594,45 @@ struct SpeechBubble: View {
     var body: some View {
         Text(text)
             .font(.system(size: 14))
-            .foregroundStyle(Color(red: 28 / 255, green: 31 / 255, blue: 36 / 255))
+            .foregroundStyle(Garden.ink)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minWidth: 74, maxWidth: 188)
-            .background(.white.opacity(0.93), in: RoundedRectangle(cornerRadius: 17))
+            .background(Garden.surface, in: RoundedRectangle(cornerRadius: 17))
     }
 }
 
 struct MenuPanel: View {
     @EnvironmentObject private var store: PetStore
 
-    private var items: [(String, Color, () -> Void)] {
-        [
-            ("角色", Color(red: 81 / 255, green: 156 / 255, blue: 1), { store.showPicker() }),
-            ("餵食", Color(red: 1, green: 193 / 255, blue: 87 / 255), { store.feed() }),
-            ("睡一下", Color(red: 164 / 255, green: 148 / 255, blue: 1), { store.nap() }),
-            (store.hidden ? "顯示桌寵" : "先躲起來", Color(red: 80 / 255, green: 196 / 255, blue: 186 / 255), { store.toggleHidden() }),
-            ("關閉", Color(red: 1, green: 100 / 255, blue: 100 / 255), { store.beginFarewell() })
-        ]
-    }
-
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.18))
-                        .frame(height: 1)
-                        .padding(.leading, 52)
-                        .padding(.trailing, 14)
-                }
-                Button(action: item.2) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle().fill(item.1).frame(width: 28, height: 28)
-                            Text(item.0 == "關閉" ? "X" : String(item.0.prefix(1)))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        Text(item.0)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                }
-                .buttonStyle(.plain)
-            }
+            menuRow("更換夥伴", icon: "person.2", action: store.showPicker)
+            Divider()
+            menuRow("餵食", icon: "carrot", action: store.feed).disabled(store.hidden)
+            Divider()
+            menuRow("睡一下", icon: "moon", action: store.nap).disabled(store.hidden)
+            Divider()
+            menuRow(store.hidden ? "顯示桌寵" : "先躲起來", icon: "eye", action: store.toggleHidden)
+            Divider()
+            menuRow("結束陪伴", icon: "power", action: store.beginFarewell)
         }
-        .padding(.vertical, 7)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 45 / 255, green: 46 / 255, blue: 52 / 255).opacity(0.94),
-                    Color(red: 20 / 255, green: 21 / 255, blue: 25 / 255).opacity(0.94)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            ),
-            in: RoundedRectangle(cornerRadius: 22)
-        )
+        .padding(.horizontal, 15)
+        .background(Garden.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Garden.line) }
+    }
+
+    private func menuRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 24).foregroundStyle(Garden.forest)
+                Text(title)
+                Spacer()
+            }
+            .frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -554,59 +640,13 @@ struct PickerPanel: View {
     @EnvironmentObject private var store: PetStore
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text("選擇角色")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
-            Text("點選頭像切換  ·  點標題返回")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.7))
-                .onTapGesture { store.showMenu() }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                ForEach(Array(Companion.all.enumerated()), id: \.offset) { index, companion in
-                    Button {
-                        store.selectCharacter(index)
-                    } label: {
-                        VStack(spacing: 4) {
-                            if let image = CompanionArt.roster(id: companion.id) {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(height: 72)
-                            }
-                            Text(companion.name)
-                                .font(.system(size: 11, weight: index == store.characterIndex ? .bold : .regular))
-                                .foregroundStyle(index == store.characterIndex ? Color(red: 168 / 255, green: 206 / 255, blue: 1) : .white)
-                        }
-                        .padding(6)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16)
-                                .fill(index == store.characterIndex ? Color(red: 81 / 255, green: 156 / 255, blue: 1).opacity(0.35) : .clear)
-                        )
-                        .overlay {
-                            if index == store.characterIndex {
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(Color(red: 120 / 255, green: 180 / 255, blue: 1), lineWidth: 2)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 82, maximum: 120))], spacing: 8) {
+            ForEach(Companion.all.indices, id: \.self) { index in
+                PortraitTile(index: index, selected: index == store.characterIndex) {
+                    store.selectCharacter(index)
                 }
             }
         }
-        .padding(12)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 45 / 255, green: 46 / 255, blue: 52 / 255).opacity(0.96),
-                    Color(red: 20 / 255, green: 21 / 255, blue: 25 / 255).opacity(0.96)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            ),
-            in: RoundedRectangle(cornerRadius: 22)
-        )
     }
 }
 

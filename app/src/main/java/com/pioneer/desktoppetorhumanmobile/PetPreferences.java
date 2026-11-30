@@ -6,8 +6,8 @@ import android.content.SharedPreferences;
 /** Persists the small amount of state shared by the launcher and overlay service. */
 final class PetPreferences {
     private static final String NAME = "desktop_pet";
-    private static final String STAY_ON_TOP = "stay_on_top";
-    private static final String CHARACTER_INDEX = "character_index";
+    static final String STAY_ON_TOP = "stay_on_top";
+    static final String CHARACTER_INDEX = "character_index";
     private static final String SIZE_LEVEL = "size_level";
     private static final String POSITION_X = "pos_x";
     private static final String POSITION_Y = "pos_y";
@@ -16,6 +16,14 @@ final class PetPreferences {
 
     PetPreferences(Context context) {
         preferences = context.getSharedPreferences(NAME, Context.MODE_PRIVATE);
+    }
+
+    void listen(SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        preferences.registerOnSharedPreferenceChangeListener(listener);
+    }
+
+    void unlisten(SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        preferences.unregisterOnSharedPreferenceChangeListener(listener);
     }
 
     boolean isStayOnTop() {

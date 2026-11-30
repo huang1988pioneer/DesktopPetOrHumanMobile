@@ -4,41 +4,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IOS_DIR="$ROOT/iOS"
 APP_NAME="DesktopPetOrHumanMobile"
-VERSION="${VERSION:-1.0.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-1}"
+VERSION="${VERSION:-$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$IOS_DIR/$APP_NAME/Info.plist")}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$IOS_DIR/$APP_NAME/Info.plist")}"
 BUNDLE_ID="${BUNDLE_ID:-com.huang1988pioneer.desktoppetorhumanmobile}"
 BUILD_DIR="$IOS_DIR/build"
 APP_BUNDLE="$BUILD_DIR/Payload/$APP_NAME.app"
 DIST_DIR="$ROOT/releases/ios/v$VERSION"
-SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path | tail -n 1)"
-SWIFTC="$(xcrun --sdk iphoneos --find swiftc | tail -n 1)"
 OUTPUT_IPA="$DIST_DIR/$APP_NAME-v$VERSION-ios-unsigned.ipa"
-ASSET_SRC="$ROOT/app/src/main/res/drawable-nodpi"
 
 rm -rf "$BUILD_DIR/Payload"
-mkdir -p "$APP_BUNDLE/Characters" "$DIST_DIR" "$BUILD_DIR/ModuleCache"
+mkdir -p "$BUILD_DIR/Payload" "$DIST_DIR"
 
-/usr/bin/plutil -convert xml1 "$IOS_DIR/$APP_NAME/Info.plist" -o "$APP_BUNDLE/Info.plist"
+xcodebuild -quiet build \
+  -project "$IOS_DIR/$APP_NAME.xcodeproj" -scheme "$APP_NAME" \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath "$BUILD_DIR/DerivedData-unsigned" \
+  PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" CODE_SIGNING_ALLOWED=NO
+ditto "$BUILD_DIR/DerivedData-unsigned/Build/Products/Release-iphoneos/$APP_NAME.app" "$APP_BUNDLE"
 /usr/bin/plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP_BUNDLE/Info.plist"
 /usr/bin/plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP_BUNDLE/Info.plist"
-/usr/bin/plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP_BUNDLE/Info.plist"
-printf 'APPL????' > "$APP_BUNDLE/PkgInfo"
-
-cp "$ASSET_SRC/"*.png "$APP_BUNDLE/Characters/"
-sips -z 180 180 "$ASSET_SRC/gpt_daughter_idle.png" --out "$APP_BUNDLE/AppIcon.png" >/dev/null
-
-"$SWIFTC" \
-  -sdk "$SDK_PATH" \
-  -target arm64-apple-ios16.0 \
-  -module-cache-path "$BUILD_DIR/ModuleCache" \
-  -parse-as-library \
-  -O \
-  -whole-module-optimization \
-  -framework SwiftUI \
-  -framework UIKit \
-  "$IOS_DIR/$APP_NAME/App.swift" \
-  "$IOS_DIR/$APP_NAME/CharacterTalk.swift" \
-  -o "$APP_BUNDLE/$APP_NAME"
+test -f "$APP_BUNDLE/Assets.car"
+test -f "$APP_BUNDLE/Characters/greenhouse_scene.png"
+/usr/libexec/PlistBuddy -c 'Print CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$APP_BUNDLE/Info.plist"
 
 if [[ -n "${IOS_PROVISIONING_PROFILE_PATH:-}" ]]; then
   cp "$IOS_PROVISIONING_PROFILE_PATH" "$APP_BUNDLE/embedded.mobileprovision"

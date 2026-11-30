@@ -194,7 +194,7 @@ def main() -> None:
         for mood in ("idle", "happy", "sleep")
     }
     for asset in OUTPUT.glob("*.png"):
-        if asset.name not in expected:
+        if asset.stem.endswith(("_idle", "_happy", "_sleep")) and asset.name not in expected:
             asset.unlink()
     for character_id, filename in CHARACTERS:
         source = TURNAROUNDS / filename

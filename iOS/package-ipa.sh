@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IOS_DIR="$ROOT/iOS"
 APP_NAME="DesktopPetOrHumanMobile"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$IOS_DIR/$APP_NAME/Info.plist")}"
 DIST_DIR="$ROOT/releases/ios/v$VERSION"
 BUILD_DIR="$IOS_DIR/build"
 ARCHIVE_PATH="$BUILD_DIR/$APP_NAME.xcarchive"

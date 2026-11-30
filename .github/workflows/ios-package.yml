@@ -1,0 +1,37 @@
+name: Build iOS package
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package device build and verify signature
+        id: device
+        run: |
+          iOS/package-unsigned-ipa.sh
+          codesign --verify --strict iOS/build/Payload/*.app
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' iOS/build/Payload/*.app/Info.plist)
+          echo "directory=releases/ios/v$version" >> "$GITHUB_OUTPUT"
+      - name: Launch the companion on an iPhone simulator
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if ".iOS-" in k for d in v if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device"
+          xcodebuild -quiet -project iOS/DesktopPetOrHumanMobile.xcodeproj -scheme DesktopPetOrHumanMobile -configuration Debug -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/sim" build
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/DesktopPetOrHumanMobile.app"
+          xcrun simctl launch "$device" com.huang1988pioneer.desktoppetorhumanmobile
+          sleep 3
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/ios-home.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-package
+          path: ${{ steps.device.outputs.directory }}/*-ios-unsigned.ipa*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-preview
+          path: ${{ runner.temp }}/ios-home.png
