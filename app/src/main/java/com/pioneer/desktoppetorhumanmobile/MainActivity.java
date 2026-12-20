@@ -253,6 +253,8 @@ public class MainActivity extends Activity {
         usage.addView(accessState);
         settings.addView(usage);
         restricted = button("權限受限？開啟應用程式資訊", PAPER, MUTED, LINE);
+        restricted.setSingleLine(false);
+        restricted.setHorizontallyScrolling(false);
         restricted.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("允許受限制的設定")
                 .setMessage("在應用程式資訊右上角點選 ⋮，選擇「允許受限制的設定」，再回來開啟使用量資料存取。")
@@ -293,10 +295,9 @@ public class MainActivity extends Activity {
         if (OverlayPetService.running) {
             stopService(new Intent(this, OverlayPetService.class));
         } else if (!hasOverlayPermission()) {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            openPermissionSettings(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
         } else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED && !getPreferences(MODE_PRIVATE).getBoolean("notificationAsked", false)) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("notificationAsked", true).apply();
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_REQUEST);
         } else {
             startPetOverlay();
@@ -306,7 +307,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if (code == NOTIFICATION_REQUEST && results.length > 0 && hasOverlayPermission()) startPetOverlay();
+        if (code != NOTIFICATION_REQUEST || results.length == 0) return;
+        // After denial, allow a later explicit start without optional notifications.
+        getPreferences(MODE_PRIVATE).edit().putBoolean("notificationAsked", true).apply();
+        if (OverlayLaunch.allowed(results, hasOverlayPermission())) startPetOverlay();
     }
 
     private boolean hasOverlayPermission() { return Settings.canDrawOverlays(this); }
@@ -318,15 +322,23 @@ public class MainActivity extends Activity {
     }
 
     private void requestUsageAccess() {
+        openPermissionSettings(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+    }
+
+    private void openPermissionSettings(Intent intent) {
         try {
-            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-        } catch (android.content.ActivityNotFoundException e) {
+            startActivity(intent);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
             openAppDetailsSettings();
         }
     }
 
     private void openAppDetailsSettings() {
-        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            android.widget.Toast.makeText(this, "無法開啟設定，請手動前往系統設定", android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private void startPetOverlay() {
